@@ -1,0 +1,540 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta name="robots" content="noindex, nofollow">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Sorting">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#1f6f4a"><script>
+(function () {
+  var API_URL = "https://script.google.com/macros/s/AKfycbwOqaKVAAM6NfliA4xB26m9-8M-GjDN6g46_bLFUsC8v2MKqOMPh6D0Lh0NoY7fzF7KNA/exec";
+  function call(fn, args) {
+    // text/plain avoids a CORS preflight; credentials: 'omit' keeps Google cookies out,
+    // which is what stops the /macros/u/N/ redirect on phones signed in to Google.
+    return fetch(API_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify({ fn: fn, args: args }),
+      credentials: 'omit',
+      redirect: 'follow'
+    }).then(function (r) {
+      if (!r.ok) throw new Error('Network error (' + r.status + '). Check the connection and try again.');
+      return r.json();
+    }).then(function (j) {
+      if (!j.ok) throw new Error(j.error);
+      return j.result;
+    });
+  }
+  function runner(onOk, onErr) {
+    return new Proxy({}, {
+      get: function (_, name) {
+        if (name === 'withSuccessHandler') return function (h) { return runner(h, onErr); };
+        if (name === 'withFailureHandler') return function (h) { return runner(onOk, h); };
+        return function () {
+          call(name, Array.prototype.slice.call(arguments))
+            .then(function (res) { onOk && onOk(res); })
+            .catch(function (e) {
+              var msg = e && e.message === 'Failed to fetch' ? 'No connection. Check the internet and try again.' : e;
+              onErr && onErr(typeof msg === 'string' ? new Error(msg) : msg);
+            });
+        };
+      }
+    });
+  }
+  window.google = { script: { run: runner(null, null) } };
+})();
+</script>
+
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+<title>Byewaste Sorting Panel</title>
+<style>
+  :root {
+    --bg: #f4f5f2;
+    --card: #ffffff;
+    --ink: #1c211d;
+    --muted: #5d665f;
+    --line: #d9ddd6;
+    --accent: #1f6f4a;
+    --accent-ink: #ffffff;
+    --minus: #8a3b2e;
+    --ok-bg: #e3f3e8;
+    --ok-ink: #17603b;
+    --warn-bg: #fff1d6;
+    --warn-ink: #7a4b00;
+    --err-bg: #fde6e3;
+    --err-ink: #8f1f12;
+    --radius: 14px;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--bg); color: var(--ink); }
+  body {
+    font: 17px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    -webkit-tap-highlight-color: transparent;
+    padding-bottom: 32px;
+  }
+  .wrap { max-width: 520px; margin: 0 auto; padding: 12px 16px; }
+  header {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    padding: 4px 0 12px;
+  }
+  header h1 { font-size: 18px; margin: 0; }
+  header .who { font-size: 14px; color: var(--muted); text-align: right; }
+  .card {
+    background: var(--card); border: 1px solid var(--line); border-radius: var(--radius);
+    padding: 14px; margin-bottom: 12px;
+  }
+  .card h2 { font-size: 15px; margin: 0 0 10px; color: var(--muted); font-weight: 600; text-transform: uppercase; letter-spacing: .03em; }
+  .hidden { display: none !important; }
+  .grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
+  .grid.three { grid-template-columns: repeat(3, 1fr); }
+  button {
+    font: inherit; border: 0; border-radius: 12px; cursor: pointer; touch-action: manipulation;
+  }
+  .choice {
+    background: #eef0ec; color: var(--ink); padding: 16px 8px; font-weight: 600; min-height: 56px;
+    border: 2px solid transparent;
+  }
+  .choice.on { background: var(--accent); color: var(--accent-ink); }
+  .primary {
+    width: 100%; background: var(--accent); color: var(--accent-ink); padding: 18px; font-size: 19px; font-weight: 700;
+  }
+  .primary:disabled { background: #a9b5ac; }
+  .ghost { background: transparent; color: var(--accent); font-weight: 600; padding: 8px 4px; }
+  label.field { display: block; font-weight: 600; margin-bottom: 6px; }
+  .unit { color: var(--muted); font-weight: 400; }
+  input.num {
+    width: 100%; font-size: 30px; font-weight: 700; text-align: center; padding: 10px;
+    border: 2px solid var(--line); border-radius: 12px; background: #fff; color: var(--ink);
+  }
+  input.num:focus { outline: none; border-color: var(--accent); }
+  .timer { font-size: 44px; font-weight: 800; text-align: center; font-variant-numeric: tabular-nums; margin: 4px 0 10px; }
+  .times { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 10px; }
+  .times label { font-size: 13px; color: var(--muted); display: block; }
+  .times input {
+    width: 100%; font-size: 20px; padding: 8px; border: 1px solid var(--line); border-radius: 10px; background: #fff; color: var(--ink);
+  }
+  .counter .row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 8px; }
+  .counter .minus, .counter .plus {
+    height: 76px; font-size: 40px; font-weight: 800; line-height: 1;
+  }
+  .counter .minus { background: #f3e3df; color: var(--minus); }
+  .counter .plus { background: var(--accent); color: var(--accent-ink); }
+  .balance { border-radius: 12px; padding: 12px; font-weight: 700; text-align: center; margin-bottom: 12px; }
+  .balance.ok { background: var(--ok-bg); color: var(--ok-ink); }
+  .balance.warn { background: var(--warn-bg); color: var(--warn-ink); }
+  .msg { border-radius: 12px; padding: 12px; margin-bottom: 12px; font-weight: 600; }
+  .msg.err { background: var(--err-bg); color: var(--err-ink); }
+  .msg.ok { background: var(--ok-bg); color: var(--ok-ink); }
+  .recent { list-style: none; margin: 0; padding: 0; font-size: 15px; }
+  .recent li { padding: 8px 0; border-bottom: 1px solid var(--line); display: flex; justify-content: space-between; gap: 8px; }
+  .recent li:last-child { border-bottom: 0; }
+  .recent .row-no { color: var(--muted); white-space: nowrap; }
+  .center { text-align: center; color: var(--muted); padding: 40px 0; }
+  .footer { text-align: center; color: var(--muted); font-size: 12px; margin-top: 16px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>Byewaste Sorting</h1>
+    <div class="who">
+      <div id="sessionLabel"></div>
+      <button id="changeSession" class="ghost hidden" type="button">Change</button>
+    </div>
+  </header>
+
+  <div id="loading" class="center">Loading…</div>
+
+  <div id="denied" class="card hidden">
+    <h2>No access</h2>
+    <p id="deniedText"></p>
+    <p>Ask the sheet owner for your personal panel link, open it once, and add it to your home screen.</p>
+  </div>
+
+  <div id="fatal" class="msg err hidden"></div>
+
+  <!-- Session: chosen once per shift -->
+  <section id="sessionScreen" class="hidden">
+    <div class="card">
+      <h2>Who is sorting?</h2>
+      <div id="sorterChoices" class="grid"></div>
+    </div>
+    <div class="card">
+      <h2>Stream</h2>
+      <div id="streamChoices" class="grid three"></div>
+    </div>
+    <button id="startSession" class="primary" type="button" disabled>Start session</button>
+  </section>
+
+  <!-- Box: repeats for every box or bag -->
+  <section id="boxScreen" class="hidden">
+    <div id="saveMsg" class="msg hidden"></div>
+
+    <div class="card">
+      <label class="field" for="qtyIn">Qty in <span class="unit" id="qtyInUnit"></span></label>
+      <input id="qtyIn" class="num" type="text" inputmode="decimal" autocomplete="off" placeholder="0">
+    </div>
+
+    <div class="card">
+      <h2>Time</h2>
+      <div id="timer" class="timer">00:00</div>
+      <button id="startBtn" class="primary" type="button">Start</button>
+      <button id="doneBtn" class="primary hidden" type="button">Done</button>
+      <div id="timeEdit" class="times hidden">
+        <div><label for="startTime">Start</label><input id="startTime" type="time" step="60"></div>
+        <div><label for="endTime">End</label><input id="endTime" type="time" step="60"></div>
+      </div>
+    </div>
+
+    <div class="card counter" data-key="resellable">
+      <label class="field" for="resellable">Resellable <span class="unit js-unit"></span></label>
+      <input id="resellable" class="num" type="text" inputmode="decimal" autocomplete="off" value="0">
+      <div class="row">
+        <button class="minus" type="button" aria-label="Resellable minus">−</button>
+        <button class="plus" type="button" aria-label="Resellable plus">+</button>
+      </div>
+    </div>
+
+    <div class="card counter" data-key="recycling">
+      <label class="field" for="recycling">Recycling (Gebotex) <span class="unit js-unit"></span></label>
+      <input id="recycling" class="num" type="text" inputmode="decimal" autocomplete="off" value="0">
+      <div class="row">
+        <button class="minus" type="button" aria-label="Recycling minus">−</button>
+        <button class="plus" type="button" aria-label="Recycling plus">+</button>
+      </div>
+    </div>
+
+    <div id="balance" class="balance ok hidden"></div>
+    <div id="errorMsg" class="msg err hidden"></div>
+
+    <button id="saveBtn" class="primary" type="button" disabled>Save</button>
+    <button id="resetBtn" class="ghost" type="button" style="width:100%;margin-top:8px">Clear this box</button>
+
+    <div class="card" style="margin-top:16px">
+      <h2>My rows today</h2>
+      <ul id="recent" class="recent"></ul>
+      <div id="recentEmpty" class="center" style="padding:8px 0">Nothing saved yet today.</div>
+    </div>
+  </section>
+
+  <div class="footer" id="footer"></div>
+</div>
+
+<script>
+(function () {
+  'use strict';
+
+  var STORE_KEY = 'byewaste-panel-v1';
+  var ACCESS_STORE_KEY = 'byewaste-panel-access';
+  // Filled in by Apps Script from the ?k= part of the personal link.
+  var INITIAL_KEY = new URLSearchParams(location.search).get('k') || '';
+  var accessKey = resolveAccessKey();
+  var cfg = null;
+  var state = loadState();
+  var tick = null;
+  var saving = false;
+
+  function $(id) { return document.getElementById(id); }
+  function show(el, on) { el.classList.toggle('hidden', !on); }
+
+  // ---------- personal link key ----------
+  /** The key from the link wins; otherwise use the one remembered on this phone. */
+  function resolveAccessKey() {
+    var fromLink = String(INITIAL_KEY || '').trim();
+    return fromLink || storedAccessKey();
+  }
+  function storedAccessKey() {
+    try { return localStorage.getItem(ACCESS_STORE_KEY) || ''; } catch (e) { return ''; }
+  }
+  /** Remember a key only after the server accepted it, so a wrong link never replaces a good one. */
+  function rememberAccessKey(key) {
+    try { localStorage.setItem(ACCESS_STORE_KEY, key); } catch (e) { /* ignore */ }
+  }
+  function forgetAccessKey(key) {
+    try { if (storedAccessKey() === key) localStorage.removeItem(ACCESS_STORE_KEY); } catch (e) { /* ignore */ }
+  }
+
+  // ---------- persistence (survives closing the browser) ----------
+  function loadState() {
+    try {
+      var s = JSON.parse(localStorage.getItem(STORE_KEY) || 'null');
+      if (s && typeof s === 'object') return normalise(s);
+    } catch (e) { /* storage blocked or corrupt: start fresh */ }
+    return normalise({});
+  }
+  function normalise(s) {
+    s.session = s.session || null;
+    s.box = s.box || newBox();
+    return s;
+  }
+  function saveState() {
+    try { localStorage.setItem(STORE_KEY, JSON.stringify(state)); } catch (e) { /* ignore */ }
+  }
+  function newBox() {
+    return { clientId: makeId(), qtyIn: '', startMs: 0, endMs: 0, resellable: '0', recycling: '0' };
+  }
+  function makeId() {
+    if (window.crypto && crypto.randomUUID) return crypto.randomUUID();
+    return 'id-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 12);
+  }
+
+  // ---------- numbers ----------
+  function parseNum(v) {
+    var t = String(v == null ? '' : v).trim().replace(',', '.');
+    if (t === '' || !/^\d*\.?\d+$/.test(t)) return NaN;
+    return Number(t);
+  }
+  function round2(n) { return Math.round(n * 100) / 100; }
+  function fmt(n) { return String(round2(n)); }
+  function isPieces() { return state.session && state.session.stream === cfg.piecesStream; }
+  function unit() { return isPieces() ? 'pcs' : 'kg'; }
+
+  // ---------- startup ----------
+  function denied(text) {
+    show($('loading'), false);
+    $('deniedText').textContent = text;
+    show($('denied'), true);
+  }
+
+  function boot() {
+    if (!accessKey) {
+      denied('This page needs a personal link.');
+      return;
+    }
+    google.script.run
+      .withSuccessHandler(function (data) {
+        show($('loading'), false);
+        if (data.denied) {
+          forgetAccessKey(accessKey);
+          denied('This link is not valid (any more).');
+          return;
+        }
+        rememberAccessKey(accessKey);
+        cfg = data;
+        $('footer').textContent = 'Link: ' + data.label + ' · v' + data.version;
+        // Drop a stored session whose sorter or stream no longer exists.
+        if (state.session && (cfg.sorters.indexOf(state.session.sorter) === -1 || cfg.streams.indexOf(state.session.stream) === -1)) {
+          state.session = null;
+        }
+        renderRecent(data.recent);
+        route();
+      })
+      .withFailureHandler(function (err) {
+        show($('loading'), false);
+        $('fatal').textContent = 'Could not load the panel: ' + (err && err.message ? err.message : err);
+        show($('fatal'), true);
+      })
+      .getBootstrap(accessKey);
+  }
+
+  function route() {
+    var hasSession = !!state.session;
+    show($('sessionScreen'), !hasSession);
+    show($('boxScreen'), hasSession);
+    show($('changeSession'), hasSession);
+    $('sessionLabel').textContent = hasSession ? state.session.sorter + ' · ' + state.session.stream : '';
+    if (hasSession) renderBox(); else renderSession();
+  }
+
+  // ---------- session screen ----------
+  var draft = { sorter: null, stream: null };
+
+  function renderSession() {
+    if (state.session) draft = { sorter: state.session.sorter, stream: state.session.stream };
+    fillChoices($('sorterChoices'), cfg.sorters, 'sorter');
+    fillChoices($('streamChoices'), cfg.streams, 'stream');
+    $('startSession').disabled = !(draft.sorter && draft.stream);
+  }
+  function fillChoices(box, items, key) {
+    box.textContent = '';
+    items.forEach(function (item) {
+      var b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'choice' + (draft[key] === item ? ' on' : '');
+      b.textContent = item;
+      b.addEventListener('click', function () { draft[key] = item; renderSession(); });
+      box.appendChild(b);
+    });
+  }
+  $('startSession').addEventListener('click', function () {
+    state.session = { sorter: draft.sorter, stream: draft.stream };
+    saveState();
+    route();
+  });
+  $('changeSession').addEventListener('click', function () {
+    draft = { sorter: state.session.sorter, stream: state.session.stream };
+    state.session = null;
+    saveState();
+    route();
+  });
+
+  // ---------- box screen ----------
+  function renderBox() {
+    var b = state.box;
+    $('qtyInUnit').textContent = '(' + unit() + ')';
+    Array.prototype.forEach.call(document.querySelectorAll('.js-unit'), function (el) { el.textContent = '(' + unit() + ')'; });
+    if (document.activeElement !== $('qtyIn')) $('qtyIn').value = b.qtyIn;
+    if (document.activeElement !== $('resellable')) $('resellable').value = b.resellable;
+    if (document.activeElement !== $('recycling')) $('recycling').value = b.recycling;
+
+    show($('startBtn'), !b.startMs);
+    show($('doneBtn'), !!b.startMs && !b.endMs);
+    show($('timeEdit'), !!b.startMs);
+    $('startTime').value = b.startMs ? hhmm(b.startMs) : '';
+    $('endTime').value = b.endMs ? hhmm(b.endMs) : '';
+    updateTimer();
+    if (b.startMs && !b.endMs) { if (!tick) tick = setInterval(updateTimer, 1000); }
+    else if (tick) { clearInterval(tick); tick = null; }
+
+    renderBalance();
+    $('saveBtn').disabled = saving || !readyToSave();
+  }
+
+  function readyToSave() {
+    var b = state.box;
+    var q = parseNum(b.qtyIn);
+    return q > 0 && b.startMs > 0 && b.endMs > 0 && !isNaN(parseNum(b.resellable)) && !isNaN(parseNum(b.recycling));
+  }
+
+  function renderBalance() {
+    var b = state.box;
+    var q = parseNum(b.qtyIn), r = parseNum(b.resellable), c = parseNum(b.recycling);
+    var el = $('balance');
+    if (!(q > 0) || isNaN(r) || isNaN(c)) { show(el, false); return; }
+    var left = round2(q - r - c);
+    var within = Math.abs(left) <= cfg.tolerance + 1e-9;
+    el.className = 'balance ' + (within ? 'ok' : 'warn');
+    el.textContent = within
+      ? 'Balanced (unaccounted ' + fmt(left) + ' ' + unit() + ')'
+      : 'Unaccounted: ' + fmt(left) + ' ' + unit() + (left > 0 ? ' (waste?)' : ' (more out than in)');
+    show(el, true);
+  }
+
+  function updateTimer() {
+    var b = state.box;
+    var ms = b.startMs ? (b.endMs || Date.now()) - b.startMs : 0;
+    var s = Math.max(0, Math.floor(ms / 1000));
+    var h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), sec = s % 60;
+    $('timer').textContent = (h ? h + ':' + pad(m) : pad(m)) + ':' + pad(sec);
+  }
+  function pad(n) { return (n < 10 ? '0' : '') + n; }
+  function hhmm(ms) { var d = new Date(ms); return pad(d.getHours()) + ':' + pad(d.getMinutes()); }
+
+  /** Applies an edited "HH:MM" to the day of the reference time (or today). */
+  function withTime(refMs, value) {
+    var parts = /^(\d{2}):(\d{2})$/.exec(value || '');
+    if (!parts) return 0;
+    var d = new Date(refMs || Date.now());
+    d.setHours(Number(parts[1]), Number(parts[2]), 0, 0);
+    return d.getTime();
+  }
+
+  function setBox(key, value) {
+    state.box[key] = value;
+    saveState();
+    hideMessages();
+    renderBox();
+  }
+  function hideMessages() { show($('errorMsg'), false); }
+
+  $('qtyIn').addEventListener('input', function (e) { setBox('qtyIn', e.target.value); });
+  $('startBtn').addEventListener('click', function () { setBox('startMs', Date.now()); });
+  $('doneBtn').addEventListener('click', function () { setBox('endMs', Date.now()); });
+  $('startTime').addEventListener('change', function (e) { setBox('startMs', withTime(state.box.startMs, e.target.value)); });
+  $('endTime').addEventListener('change', function (e) {
+    setBox('endMs', e.target.value ? withTime(state.box.startMs, e.target.value) : 0);
+  });
+
+  Array.prototype.forEach.call(document.querySelectorAll('.counter'), function (card) {
+    var key = card.getAttribute('data-key');
+    var input = card.querySelector('input');
+    input.addEventListener('input', function () { setBox(key, input.value); });
+    input.addEventListener('blur', function () {
+      var n = parseNum(state.box[key]);
+      setBox(key, isNaN(n) ? '0' : fmt(n));
+    });
+    card.querySelector('.plus').addEventListener('click', function () { bump(key, +1); });
+    card.querySelector('.minus').addEventListener('click', function () { bump(key, -1); });
+  });
+  function bump(key, dir) {
+    var n = parseNum(state.box[key]);
+    if (isNaN(n)) n = 0;
+    var next = Math.max(0, round2(n + dir * (cfg.counterStep || 1)));
+    setBox(key, fmt(next));
+  }
+
+  $('resetBtn').addEventListener('click', function () {
+    if (!confirm('Clear this box? The numbers and times you entered will be lost.')) return;
+    state.box = newBox();
+    saveState();
+    show($('saveMsg'), false);
+    renderBox();
+  });
+
+  $('saveBtn').addEventListener('click', function () {
+    if (saving || !readyToSave()) return;
+    var b = state.box;
+    var payload = {
+      key: accessKey,
+      clientId: b.clientId,
+      stream: state.session.stream,
+      sorter: state.session.sorter,
+      qtyIn: b.qtyIn,
+      startMs: b.startMs,
+      endMs: b.endMs,
+      resellable: b.resellable,
+      recycling: b.recycling,
+    };
+    saving = true;
+    $('saveBtn').textContent = 'Saving…';
+    renderBox();
+    google.script.run
+      .withSuccessHandler(function (res) {
+        saving = false;
+        $('saveBtn').textContent = 'Save';
+        state.box = newBox();
+        saveState();
+        var msg = $('saveMsg');
+        msg.className = 'msg ok';
+        msg.textContent = (res.duplicate ? 'Already saved' : 'Saved') + ' to row ' + res.row + '. Next box.';
+        show(msg, true);
+        renderRecent(res.recent);
+        renderBox();
+        window.scrollTo(0, 0);
+      })
+      .withFailureHandler(function (err) {
+        saving = false;
+        $('saveBtn').textContent = 'Save';
+        var el = $('errorMsg');
+        el.textContent = 'Not saved: ' + (err && err.message ? err.message : err);
+        show(el, true);
+        renderBox();
+      })
+      .saveEntry(payload);
+  });
+
+  function renderRecent(items) {
+    var list = $('recent');
+    list.textContent = '';
+    (items || []).forEach(function (r) {
+      var li = document.createElement('li');
+      var left = document.createElement('span');
+      var u = r.stream === (cfg && cfg.piecesStream) ? 'pcs' : 'kg';
+      left.textContent = r.start + '–' + r.end + ' · ' + r.stream + ' · in ' + r.qtyIn + ' ' + u +
+        ' · res ' + r.resellable + ' · rec ' + r.recycling;
+      var right = document.createElement('span');
+      right.className = 'row-no';
+      right.textContent = 'row ' + r.row;
+      li.appendChild(left);
+      li.appendChild(right);
+      list.appendChild(li);
+    });
+    show($('recentEmpty'), !(items && items.length));
+  }
+
+  boot();
+})();
+</script>
+</body>
+</html>
