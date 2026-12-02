@@ -103,6 +103,10 @@
   .ghost { background: transparent; color: var(--accent); font-weight: 600; padding: 8px 4px; }
   label.field { display: block; font-weight: 600; margin-bottom: 6px; }
   .unit { color: var(--muted); font-weight: 400; }
+  .qty-head { display: flex; align-items: baseline; gap: 8px; margin-bottom: 6px; }
+  .qty-head label.field { margin-bottom: 0; }
+  .qty-head .mode { color: var(--muted); font-size: 13px; flex: 1; }
+  .qty-head .ghost { padding: 0 4px; font-size: 14px; }
   input.num {
     width: 100%; font-size: 30px; font-weight: 700; text-align: center; padding: 10px;
     border: 2px solid var(--line); border-radius: 12px; background: #fff; color: var(--ink);
@@ -172,7 +176,11 @@
     <div id="saveMsg" class="msg hidden"></div>
 
     <div class="card">
-      <label class="field" for="qtyIn">Qty in <span class="unit" id="qtyInUnit"></span></label>
+      <div class="qty-head">
+        <label class="field" for="qtyIn">Qty in <span class="unit" id="qtyInUnit"></span></label>
+        <span id="qtyInMode" class="mode"></span>
+        <button id="qtyInAuto" class="ghost hidden" type="button">Use sum</button>
+      </div>
       <input id="qtyIn" class="num" type="text" inputmode="decimal" autocomplete="off" placeholder="0">
     </div>
 
@@ -266,13 +274,16 @@
   function normalise(s) {
     s.session = s.session || null;
     s.box = s.box || newBox();
+    // Boxes stored by v0.4.0 have no flag: a typed qty_in counts as manual.
+    if (typeof s.box.qtyInManual !== 'boolean') s.box.qtyInManual = String(s.box.qtyIn || '').trim() !== '';
     return s;
   }
   function saveState() {
     try { localStorage.setItem(STORE_KEY, JSON.stringify(state)); } catch (e) { /* ignore */ }
   }
   function newBox() {
-    return { clientId: makeId(), qtyIn: '', startMs: 0, endMs: 0, resellable: '0', recycling: '0' };
+    // qtyInManual: false = qty_in follows resellable + recycling; true = the sorter typed it.
+    return { clientId: makeId(), qtyIn: '', qtyInManual: false, startMs: 0, endMs: 0, resellable: '0', recycling: '0' };
   }
   function makeId() {
     if (window.crypto && crypto.randomUUID) return crypto.randomUUID();
@@ -374,7 +385,11 @@
     var b = state.box;
     $('qtyInUnit').textContent = '(' + unit() + ')';
     Array.prototype.forEach.call(document.querySelectorAll('.js-unit'), function (el) { el.textContent = '(' + unit() + ')'; });
-    if (document.activeElement !== $('qtyIn')) $('qtyIn').value = b.qtyIn;
+    // While the sorter is editing the field, never overwrite it, except to follow the counters in auto mode.
+    var editing = document.activeElement === $('qtyIn');
+    if (!editing || (!b.qtyInManual && $('qtyIn').value !== '')) $('qtyIn').value = b.qtyIn;
+    $('qtyInMode').textContent = b.qtyInManual ? 'typed' : 'auto: resellable + recycling';
+    show($('qtyInAuto'), !!b.qtyInManual);
     if (document.activeElement !== $('resellable')) $('resellable').value = b.resellable;
     if (document.activeElement !== $('recycling')) $('recycling').value = b.recycling;
 
@@ -432,13 +447,34 @@
 
   function setBox(key, value) {
     state.box[key] = value;
+    if ((key === 'resellable' || key === 'recycling') && !state.box.qtyInManual) syncQtyIn();
     saveState();
     hideMessages();
     renderBox();
   }
   function hideMessages() { show($('errorMsg'), false); }
 
-  $('qtyIn').addEventListener('input', function (e) { setBox('qtyIn', e.target.value); });
+  /** Auto mode: qty_in = resellable + recycling (empty while both are 0). */
+  function syncQtyIn() {
+    var r = parseNum(state.box.resellable), c = parseNum(state.box.recycling);
+    var sum = (isNaN(r) ? 0 : r) + (isNaN(c) ? 0 : c);
+    state.box.qtyIn = sum > 0 ? fmt(sum) : '';
+  }
+
+  $('qtyIn').addEventListener('input', function (e) {
+    // Typing switches to manual; clearing the field goes back to the automatic sum.
+    var typed = e.target.value;
+    state.box.qtyInManual = typed.trim() !== '';
+    if (state.box.qtyInManual) setBox('qtyIn', typed);
+    else { syncQtyIn(); saveState(); renderBox(); }
+  });
+  $('qtyIn').addEventListener('blur', function () { renderBox(); });
+  $('qtyInAuto').addEventListener('click', function () {
+    state.box.qtyInManual = false;
+    syncQtyIn();
+    saveState();
+    renderBox();
+  });
   $('startBtn').addEventListener('click', function () { setBox('startMs', Date.now()); });
   $('doneBtn').addEventListener('click', function () { setBox('endMs', Date.now()); });
   $('startTime').addEventListener('change', function (e) { setBox('startMs', withTime(state.box.startMs, e.target.value)); });
