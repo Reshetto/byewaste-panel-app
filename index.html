@@ -113,6 +113,11 @@
   }
   input.num:focus { outline: none; border-color: var(--accent); }
   .timer { font-size: 44px; font-weight: 800; text-align: center; font-variant-numeric: tabular-nums; margin: 4px 0 10px; }
+  .timer.paused { color: var(--warn-ink); }
+  .timer-status { text-align: center; color: var(--muted); font-size: 14px; margin: -6px 0 10px; }
+  .secondary {
+    background: #eef0ec; color: var(--ink); padding: 18px; font-size: 19px; font-weight: 700; border: 2px solid var(--line);
+  }
   .times { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 10px; }
   .times label { font-size: 13px; color: var(--muted); display: block; }
   .times input {
@@ -187,8 +192,13 @@
     <div class="card">
       <h2>Time</h2>
       <div id="timer" class="timer">00:00</div>
+      <div id="timerStatus" class="timer-status hidden"></div>
       <button id="startBtn" class="primary" type="button">Start</button>
-      <button id="doneBtn" class="primary hidden" type="button">Done</button>
+      <div id="runButtons" class="grid hidden">
+        <button id="pauseBtn" class="secondary" type="button">Pause</button>
+        <button id="doneBtn" class="primary" type="button">Done</button>
+      </div>
+      <button id="continueBtn" class="secondary hidden" type="button" style="width:100%">Continue timing</button>
       <div id="timeEdit" class="times hidden">
         <div><label for="startTime">Start</label><input id="startTime" type="time" step="60"></div>
         <div><label for="endTime">End</label><input id="endTime" type="time" step="60"></div>
@@ -276,6 +286,8 @@
     s.box = s.box || newBox();
     // Boxes stored by v0.4.0 have no flag: a typed qty_in counts as manual.
     if (typeof s.box.qtyInManual !== 'boolean') s.box.qtyInManual = String(s.box.qtyIn || '').trim() !== '';
+    s.box.pausedMs = Number(s.box.pausedMs) || 0;
+    s.box.pauseStartedMs = Number(s.box.pauseStartedMs) || 0;
     return s;
   }
   function saveState() {
@@ -283,7 +295,12 @@
   }
   function newBox() {
     // qtyInManual: false = qty_in follows resellable + recycling; true = the sorter typed it.
-    return { clientId: makeId(), qtyIn: '', qtyInManual: false, startMs: 0, endMs: 0, resellable: '0', recycling: '0' };
+    // pausedMs: total time spent paused (left out of the minutes); pauseStartedMs: set while paused.
+    return {
+      clientId: makeId(), qtyIn: '', qtyInManual: false,
+      startMs: 0, endMs: 0, pausedMs: 0, pauseStartedMs: 0,
+      resellable: '0', recycling: '0'
+    };
   }
   function makeId() {
     if (window.crypto && crypto.randomUUID) return crypto.randomUUID();
@@ -393,13 +410,16 @@
     if (document.activeElement !== $('resellable')) $('resellable').value = b.resellable;
     if (document.activeElement !== $('recycling')) $('recycling').value = b.recycling;
 
-    show($('startBtn'), !b.startMs);
-    show($('doneBtn'), !!b.startMs && !b.endMs);
-    show($('timeEdit'), !!b.startMs);
+    var phase = timerPhase();
+    show($('startBtn'), phase === 'idle');
+    show($('runButtons'), phase === 'running' || phase === 'paused');
+    $('pauseBtn').textContent = phase === 'paused' ? 'Resume' : 'Pause';
+    show($('continueBtn'), phase === 'done');
+    show($('timeEdit'), phase !== 'idle');
     $('startTime').value = b.startMs ? hhmm(b.startMs) : '';
     $('endTime').value = b.endMs ? hhmm(b.endMs) : '';
     updateTimer();
-    if (b.startMs && !b.endMs) { if (!tick) tick = setInterval(updateTimer, 1000); }
+    if (phase === 'running') { if (!tick) tick = setInterval(updateTimer, 1000); }
     else if (tick) { clearInterval(tick); tick = null; }
 
     renderBalance();
@@ -426,12 +446,35 @@
     show(el, true);
   }
 
+  /** idle (not started), running, paused, done. */
+  function timerPhase() {
+    var b = state.box;
+    if (!b.startMs) return 'idle';
+    if (b.endMs) return 'done';
+    return b.pauseStartedMs ? 'paused' : 'running';
+  }
+
+  /** Sorting time without pauses. */
+  function activeMs() {
+    var b = state.box;
+    if (!b.startMs) return 0;
+    var until = b.endMs || b.pauseStartedMs || Date.now();
+    return Math.max(0, until - b.startMs - (b.pausedMs || 0));
+  }
+
   function updateTimer() {
     var b = state.box;
-    var ms = b.startMs ? (b.endMs || Date.now()) - b.startMs : 0;
-    var s = Math.max(0, Math.floor(ms / 1000));
+    var s = Math.floor(activeMs() / 1000);
     var h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), sec = s % 60;
+    var phase = timerPhase();
     $('timer').textContent = (h ? h + ':' + pad(m) : pad(m)) + ':' + pad(sec);
+    $('timer').classList.toggle('paused', phase === 'paused');
+    var pausedMin = Math.round((b.pausedMs || 0) / 6000) / 10;
+    var status = phase === 'paused' ? 'Paused. The clock is stopped.'
+      : pausedMin > 0 ? 'Pauses: ' + pausedMin + ' min (not counted)'
+      : '';
+    $('timerStatus').textContent = status;
+    show($('timerStatus'), !!status);
   }
   function pad(n) { return (n < 10 ? '0' : '') + n; }
   function hhmm(ms) { var d = new Date(ms); return pad(d.getHours()) + ':' + pad(d.getMinutes()); }
@@ -476,7 +519,35 @@
     renderBox();
   });
   $('startBtn').addEventListener('click', function () { setBox('startMs', Date.now()); });
-  $('doneBtn').addEventListener('click', function () { setBox('endMs', Date.now()); });
+  /** Closes an open pause: its length is added to pausedMs. */
+  function endPause(now) {
+    var b = state.box;
+    if (b.pauseStartedMs) {
+      b.pausedMs = (b.pausedMs || 0) + Math.max(0, now - b.pauseStartedMs);
+      b.pauseStartedMs = 0;
+    }
+  }
+  $('pauseBtn').addEventListener('click', function () {
+    var now = Date.now();
+    if (state.box.pauseStartedMs) endPause(now);
+    else state.box.pauseStartedMs = now;
+    saveState();
+    renderBox();
+  });
+  $('doneBtn').addEventListener('click', function () {
+    var now = Date.now();
+    endPause(now); // pressing Done during a pause: the pause stays uncounted
+    setBox('endMs', now);
+  });
+  // Undo for an accidental Done: the time since Done counts as a pause, and the clock runs on.
+  $('continueBtn').addEventListener('click', function () {
+    var b = state.box;
+    var now = Date.now();
+    b.pausedMs = (b.pausedMs || 0) + Math.max(0, now - b.endMs);
+    b.endMs = 0;
+    saveState();
+    renderBox();
+  });
   $('startTime').addEventListener('change', function (e) { setBox('startMs', withTime(state.box.startMs, e.target.value)); });
   $('endTime').addEventListener('change', function (e) {
     setBox('endMs', e.target.value ? withTime(state.box.startMs, e.target.value) : 0);
@@ -519,6 +590,7 @@
       qtyIn: b.qtyIn,
       startMs: b.startMs,
       endMs: b.endMs,
+      pausedMs: b.pausedMs || 0,
       resellable: b.resellable,
       recycling: b.recycling,
     };
